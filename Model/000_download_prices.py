@@ -15,7 +15,7 @@ import io
 import time
 
 
-DATA_PATH = r"F:\AXS\20261115\\"
+DATA_PATH = r"F:\AXS\20261203\\"
 
 # # Download DRO historical trading data
 # df = yf.download(
@@ -43,7 +43,7 @@ def get_asx_listing() -> pd.DataFrame:
 
 
 
-def download_prices(tickers, period="1y", batch_size=25, pause=10.0, max_retries=3):
+def download_prices(tickers, period="1y", batch_size=25, pause=5.0, max_retries=3):
     frames = []
     for start in range(0, len(tickers), batch_size):
         batch = tickers[start:start + batch_size]
@@ -66,7 +66,7 @@ def download_prices(tickers, period="1y", batch_size=25, pause=10.0, max_retries
 
 # Example usage:
 listing = get_asx_listing()
-prices, missing = download_prices(listing["ticker"].tolist(), period="1yr")
+prices, missing = download_prices(listing["ticker"].tolist(), period="1y")
 print(prices.shape, f"{len(missing)} tickers returned no data")
 
 
