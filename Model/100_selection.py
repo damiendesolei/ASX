@@ -18,6 +18,9 @@ prices = pd.read_parquet(DATA_PATH+ "asx_prices.parquet")
 #df = prices[prices.ticker=='DRO.AX']
 #prices = prices[prices['date'] <= '2026-11-15']
 
+#EXTRA_TICKERS = ['ITS.AX','SEN.AX','AR9.AX','PRO.AX','CYB.AX','FCT.AX']     
+EXTRA_TICKERS = ['DRO.AX','NOL.AX']                            # ADDED: tickers to always chart, skipping all filters
+
 def add_macd(df, fast=12, slow=26, signal=9, price_col='close'):
     """
     计算 MACD，返回在原 df 基础上新增 DIF / DEA / MACD 三列的新 DataFrame
@@ -61,29 +64,31 @@ last2 = sorted(prices['date'].unique())[-2:]              # last two dates in th
 plotted = []                                              # tickers that get a chart
 
 for ticker, df in prices.groupby('ticker'):
+    is_extra = ticker in EXTRA_TICKERS                    # ADDED
     df = add_macd_signals(df)
     cross = df.loc[(df['signal'] == 1) & df['date'].isin(last2), 'date']
-    if cross.empty:                                       # no cross up in the last two days
+    if cross.empty and not is_extra:                      # CHANGED: extras skip the cross-up check
         continue
 
     df['MA5'] = df['close'].rolling(5, min_periods=1).mean()   # ADDED: 7-day moving average of close (full history)
     lines = []
-    for n in (90, 30):                                 # 90-, 60- and 30-day regressions
+    for n in (90, 45, 15):                                 # 90-, 60- and 30-day regressions
         reg = df[df['date'] >= df['date'].max() - pd.Timedelta(days=n)]
         x = (reg['date'] - reg['date'].iloc[0]).dt.days
         #slope, intercept = np.polyfit(x, reg['MA5'], 1)   # CHANGED: regress on MA5 (was close)
         slope, intercept = np.polyfit(x, reg['close'], 1)
         lines.append((n, reg['date'], intercept + slope * x, slope))
-    if min(l[3] for l in lines if l[0] != 60) <= 0:       # 90- and 30-day slopes must be positive (60-day is chart only)
-        continue
-    # s_3, s_2, s_1 = (l[3] for l in lines)                 # slopes, in the order of `for n in (90, 60, 30)`
-    # if not (0 < s_3 < s_2 < s_1):                         # require 0 < 90-day < 60-day < 30-day slope
-    #     continue
-    # vol_1w = (df['high'] / df['low'] - 1).tail(5).mean()   # weekly ADR: simple average of daily (high/low - 1), last 5 trading days
-    # if not vol_1w >= 0.03:                                # most recent week's volatility must be >= 3% (NaN is skipped too)
-    #     continue
-    # if not df['close'].ewm(span=50, adjust=False).mean().iloc[-1] > 1:   # most recent EMA(50) must be > 1
-    #     continue
+    if not is_extra:                                       # CHANGED: filters below only apply to non-extra tickers
+        # if min(l[3] for l in lines if l[0] != 60) <= 0:       # 90- and 30-day slopes must be positive (60-day is chart only)
+        #     continue
+        s_3, s_2, s_1 = (l[3] for l in lines)             # slopes, in the order of `for n in (90, 60, 30)`
+        if not (0 < s_3 < s_2 < s_1):                     # require 0 < 90-day < 60-day < 30-day slope
+            continue
+        vol_1w = (df['high'] / df['low'] - 1).tail(5).mean()   # weekly ADR: simple average of daily (high/low - 1), last 5 trading days
+        if not vol_1w >= 0.03:                            # most recent week's volatility must be >= 3% (NaN is skipped too)
+            continue
+        if not df['close'].ewm(span=50, adjust=False).mean().iloc[-1] > 1:   # most recent EMA(50) must be > 1
+            continue
     plotted.append(ticker)
 
     ### Print ###
@@ -116,5 +121,9 @@ for ticker, df in prices.groupby('ticker'):
     plt.tight_layout()
     fig.savefig(DATA_PATH + ticker + ".png", dpi=150)     # save the charts
     plt.show()
+
+missing = set(EXTRA_TICKERS) - set(prices['ticker'].unique())   # ADDED: warn about tickers not in the data
+if missing:                                                     # ADDED
+    print("Extra tickers not found in data:", sorted(missing))  # ADDED
 
 pd.Series(plotted, name='ticker').to_csv(DATA_PATH + "macd_cross_up_tickers.csv", index=False)
